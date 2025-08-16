@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>MCP Grafana Demo</title>
+    <style>
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            margin: 0;
+            padding: 20px;
+            background-color: #f5f5f5;
+            color: #333;
+        }
+        h1 {
+            color: #0078D7;
+            border-bottom: 1px solid #ddd;
+            padding-bottom: 10px;
+        }
+        .container {
+            max-width: 900px;
+            margin: 0 auto;
+            background-color: white;
+            padding: 20px;
+            border-radius: 5px;
+            box-shadow: 0 2px 5px rgba(0,0,0,0.1);
+        }
+        .dashboard {
+            margin-top: 30px;
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(400px, 1fr));
+            gap: 20px;
+        }
+        .metric-card {
+            border: 1px solid #ddd;
+            border-radius: 4px;
+            padding: 15px;
+            box-shadow: 0 1px 3px rgba(0,0,0,0.1);
+        }
+        .metric-title {
+            font-size: 16px;
+            font-weight: bold;
+            margin-bottom: 10px;
+            color: #333;
+        }
+        .metric-value {
+            font-size: 24px;
+            font-weight: bold;
+            color: #0078D7;
+        }
+        .gauge {
+            width: 100%;
+            height: 15px;
+            background-color: #eee;
+            border-radius: 10px;
+            margin-top: 10px;
+            overflow: hidden;
+        }
+        .gauge-fill {
+            height: 100%;
+            background-color: #0078D7;
+            border-radius: 10px;
+            transition: width 0.5s ease-in-out;
+        }
+        .refresh-btn {
+            background-color: #0078D7;
+            color: white;
+            border: none;
+            padding: 10px 15px;
+            border-radius: 4px;
+            cursor: pointer;
+            margin-top: 20px;
+        }
+        .refresh-btn:hover {
+            background-color: #006cc1;
+        }
+        .error {
+            color: red;
+            margin-top: 10px;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>MCP Grafana Integration Demo</h1>
+        
+        <p>This demo shows how MCP can be used to fetch metrics and display them in a Grafana-like dashboard. In a real implementation, this would connect to a Grafana MCP server through Docker Desktop.</p>
+        
+        <div id="status">Connecting to MCP server...</div>
+        
+        <div class="dashboard" id="dashboard">
+            <!-- Metrics will be inserted here dynamically -->
+        </div>
+        
+        <button id="refresh" class="refresh-btn">Refresh Metrics</button>
+    </div>
+
+    <script>
+        // Sample metrics to display - in a real app this would come from the MCP server
+        const metrics = [
+            { name: 'cpu.usage', title: 'CPU Usage', unit: '%', type: 'gauge' },
+            { name: 'memory.used', title: 'Memory Usage', unit: 'MB', type: 'gauge' },
+            { name: 'disk.used', title: 'Disk Usage', unit: 'MB', type: 'gauge' },
+            { name: 'network.connections', title: 'Network Connections', unit: '', type: 'value' }
+        ];
+
+        // Generate mock metric values - in a real app these would come from the MCP server
+        function generateMetricValues() {
+            return {
+                'cpu.usage': Math.random() * 100,
+                'memory.used': Math.random() * 16384,
+                'disk.used': Math.random() * 512000,
+                'network.connections': Math.floor(Math.random() * 100)
+            };
+        }
+        
+        // Create the dashboard cards
+        function createDashboard() {
+            const dashboard = document.getElementById('dashboard');
+            dashboard.innerHTML = '';
+            
+            const metricValues = generateMetricValues();
+            
+            metrics.forEach(metric => {
+                const value = metricValues[metric.name];
+                const card = document.createElement('div');
+                card.className = 'metric-card';
+                
+                let cardContent = `
+                    <div class="metric-title">${metric.title}</div>
+                    <div class="metric-value">${Math.round(value)} ${metric.unit}</div>
+                `;
+                
+                if (metric.type === 'gauge') {
+                    // Calculate percentage based on typical ranges
+                    let percentage = 0;
+                    if (metric.name === 'cpu.usage') {
+                        percentage = value; // Already a percentage
+                    } else if (metric.name === 'memory.used') {
+                        percentage = (value / 16384) * 100; // Out of 16GB
+                    } else if (metric.name === 'disk.used') {
+                        percentage = (value / 512000) * 100; // Out of 500GB
+                    }
+                    
+                    cardContent += `
+                        <div class="gauge">
+                            <div class="gauge-fill" style="width: ${Math.min(percentage, 100)}%"></div>
+                        </div>
+                    `;
+                }
+                
+                card.innerHTML = cardContent;
+                dashboard.appendChild(card);
+            });
+            
+            document.getElementById('status').textContent = 'Dashboard updated at ' + new Date().toLocaleTimeString();
+        }
+        
+        // Initialize the dashboard
+        window.onload = function() {
+            createDashboard();
+            
+            // Set up refresh button
+            document.getElementById('refresh').addEventListener('click', function() {
+                document.getElementById('status').textContent = 'Refreshing...';
+                setTimeout(createDashboard, 500); // Simulate a brief loading time
+            });
+            
+            // Note: In a real implementation, this would connect to an MCP server
+            document.getElementById('status').textContent = 'Connected to demo MCP server (simulated)';
+        };
+    </script>
+</body>
+</html>

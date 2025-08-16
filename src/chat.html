@@ -1,0 +1,416 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>MCP Metrics Chat Interface</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 800px;
+            margin: 0 auto;
+            padding: 20px;
+            background-color: #f5f5f5;
+        }
+        .chat-container {
+            background-color: white;
+            border-radius: 8px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+            padding: 20px;
+            height: 500px;
+            display: flex;
+            flex-direction: column;
+        }
+        .messages {
+            flex-grow: 1;
+            overflow-y: auto;
+            margin-bottom: 20px;
+            padding: 10px;
+            background-color: #f9f9f9;
+            border-radius: 5px;
+        }
+        .message {
+            margin-bottom: 10px;
+            padding: 8px 15px;
+            border-radius: 18px;
+            max-width: 80%;
+            line-height: 1.4;
+        }
+        .user {
+            background-color: #e3f2fd;
+            margin-left: auto;
+            border-bottom-right-radius: 5px;
+        }
+        .bot {
+            background-color: #f1f1f1;
+            margin-right: auto;
+            border-bottom-left-radius: 5px;
+        }
+        .input-area {
+            display: flex;
+        }
+        #user-input {
+            flex-grow: 1;
+            padding: 10px;
+            border: 1px solid #ddd;
+            border-radius: 4px;
+            margin-right: 10px;
+        }
+        button {
+            padding: 10px 15px;
+            background-color: #0078D7;
+            color: white;
+            border: none;
+            border-radius: 4px;
+            cursor: pointer;
+        }
+        button:hover {
+            background-color: #0067b8;
+        }
+        pre {
+            background-color: #f0f0f0;
+            padding: 10px;
+            border-radius: 4px;
+            overflow-x: auto;
+            margin: 5px 0;
+        }
+        .system-message {
+            color: #666;
+            font-style: italic;
+            text-align: center;
+            margin: 5px 0;
+        }
+    </style>
+</head>
+<body>
+    <h1>MCP Metrics Chat Interface</h1>
+    <p>Ask questions about system metrics like "What's the current CPU usage?" or "Show me memory stats"</p>
+    
+    <div class="chat-container">
+        <div class="messages" id="messages">
+            <div class="message bot">
+                Hello! I'm your metrics assistant. You can ask me about:
+                <ul>
+                    <li>CPU usage, temperature, cores</li>
+                    <li>Memory usage (total, used, free)</li>
+                    <li>Disk usage (total, used, free)</li>
+                    <li>Network stats (bytes in/out, connections)</li>
+                </ul>
+                Try asking something like "What's the CPU usage?"
+            </div>
+        </div>
+        <div class="input-area">
+            <input type="text" id="user-input" placeholder="Type your question here..." />
+            <button id="send-button">Send</button>
+        </div>
+    </div>
+
+    <script>
+        // Store the MCP session ID
+        let sessionId = null;
+        const messagesContainer = document.getElementById('messages');
+        const userInput = document.getElementById('user-input');
+        const sendButton = document.getElementById('send-button');
+
+        // Initialize MCP session when the page loads
+        window.onload = async function() {
+            await initializeMcpSession();
+        };
+
+        // Initialize MCP session
+        async function initializeMcpSession() {
+            try {
+                // First, check if the MCP server is available
+                const checkResponse = await fetch('/mcp', { method: 'GET' });
+                
+                // Then initialize an MCP session
+                const response = await fetch('/mcp', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'Accept': 'application/json'
+                    },
+                    body: JSON.stringify({
+                        type: 'mcp.initialize',
+                        version: '1.0'
+                    })
+                });
+
+                if (!response.ok) {
+                    throw new Error(`Failed to initialize MCP session: ${response.status}`);
+                }
+
+                // Get the session ID from the response headers
+                sessionId = response.headers.get('Mcp-Session-Id');
+                console.log('MCP Session initialized with ID:', sessionId);
+                
+                addSystemMessage('Connected to MCP server successfully');
+            } catch (error) {
+                console.error('Error initializing MCP session:', error);
+                addSystemMessage('Failed to connect to MCP server: ' + error.message);
+            }
+        }
+
+        // Handle user input
+        sendButton.addEventListener('click', handleUserInput);
+        userInput.addEventListener('keypress', function(event) {
+            if (event.key === 'Enter') {
+                handleUserInput();
+            }
+        });
+
+        // Process user input
+        async function handleUserInput() {
+            const input = userInput.value.trim();
+            if (!input) return;
+            
+            // Add user message to chat
+            addMessage(input, 'user');
+            userInput.value = '';
+            
+            // Check if session is initialized
+            if (!sessionId) {
+                addSystemMessage('Not connected to MCP server. Trying to reconnect...');
+                await initializeMcpSession();
+                if (!sessionId) {
+                    addMessage('Sorry, I cannot connect to the metrics server at the moment.', 'bot');
+                    return;
+                }
+            }
+            
+            // Process the input
+            const metric = parseMetricQuery(input);
+            if (metric) {
+                await queryMetric(metric);
+            } else {
+                // Try to interpret the query
+                await interpretQuery(input);
+            }
+        }
+
+        // Parse a simple metric query
+        function parseMetricQuery(input) {
+            input = input.toLowerCase();
+            
+            // Simple patterns
+            if (input.includes('cpu') && input.includes('usage')) return 'cpu.usage';
+            if (input.includes('cpu') && input.includes('temp')) return 'cpu.temperature';
+            if (input.includes('cpu') && input.includes('cores')) return 'cpu.cores';
+            
+            if (input.includes('memory') && input.includes('total')) return 'memory.total';
+            if (input.includes('memory') && input.includes('used')) return 'memory.used';
+            if (input.includes('memory') && input.includes('free')) return 'memory.free';
+            if (input.includes('ram') && !input.includes('total') && !input.includes('free')) return 'memory.used';
+            
+            if (input.includes('disk') && input.includes('total')) return 'disk.total';
+            if (input.includes('disk') && input.includes('used')) return 'disk.used';
+            if (input.includes('disk') && input.includes('free')) return 'disk.free';
+            if (input.includes('storage') && !input.includes('total') && !input.includes('free')) return 'disk.used';
+            
+            if (input.includes('network') && input.includes('in')) return 'network.bytesIn';
+            if (input.includes('network') && input.includes('out')) return 'network.bytesOut';
+            if (input.includes('network') && input.includes('connections')) return 'network.connections';
+            
+            return null;
+        }
+
+        // Handle more complex queries with some simple NLP
+        async function interpretQuery(input) {
+            input = input.toLowerCase();
+            
+            // Handle summary requests
+            if (input.includes('summary') || input.includes('overview') || input.includes('all metrics')) {
+                addMessage('Here\'s a summary of all key metrics:', 'bot');
+                await Promise.all([
+                    queryMetric('cpu.usage', false),
+                    queryMetric('memory.used', false),
+                    queryMetric('disk.used', false),
+                    queryMetric('network.connections', false)
+                ]);
+                return;
+            }
+            
+            // Handle category-specific requests
+            if (input.includes('cpu')) {
+                addMessage('Here\'s the CPU metrics:', 'bot');
+                await Promise.all([
+                    queryMetric('cpu.usage', false),
+                    queryMetric('cpu.temperature', false), 
+                    queryMetric('cpu.cores', false)
+                ]);
+                return;
+            }
+            
+            if (input.includes('memory') || input.includes('ram')) {
+                addMessage('Here\'s the memory metrics:', 'bot');
+                await Promise.all([
+                    queryMetric('memory.total', false),
+                    queryMetric('memory.used', false),
+                    queryMetric('memory.free', false)
+                ]);
+                return;
+            }
+            
+            if (input.includes('disk') || input.includes('storage')) {
+                addMessage('Here\'s the disk metrics:', 'bot');
+                await Promise.all([
+                    queryMetric('disk.total', false),
+                    queryMetric('disk.used', false),
+                    queryMetric('disk.free', false)
+                ]);
+                return;
+            }
+            
+            if (input.includes('network')) {
+                addMessage('Here\'s the network metrics:', 'bot');
+                await Promise.all([
+                    queryMetric('network.bytesIn', false),
+                    queryMetric('network.bytesOut', false),
+                    queryMetric('network.connections', false)
+                ]);
+                return;
+            }
+            
+            // Handle help request
+            if (input.includes('help') || input.includes('what can you') || input.includes('commands')) {
+                addMessage(`
+                    I can provide real-time metrics about this system. Try asking for:
+                    <ul>
+                        <li>"What's the CPU usage?"</li>
+                        <li>"Show me memory stats"</li>
+                        <li>"How much disk space is used?"</li>
+                        <li>"Network connections?"</li>
+                        <li>"Give me a system overview"</li>
+                    </ul>
+                    You can also ask for specific metrics like "cpu.temperature" or "memory.free".
+                `, 'bot');
+                return;
+            }
+            
+            // If we can't interpret the query
+            addMessage(`I'm not sure how to answer that. Try asking about specific metrics like CPU usage, memory usage, disk space, or network stats. Type "help" for examples.`, 'bot');
+        }
+
+        // Query a specific metric
+        async function queryMetric(metricPath, addResponse = true) {
+            try {
+                const response = await fetch('/mcp', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'Accept': 'application/json',
+                        'Mcp-Session-Id': sessionId
+                    },
+                    body: JSON.stringify({
+                        type: 'mcp.tool.call',
+                        version: '1.0',
+                        tool: 'query-metric',
+                        inputs: {
+                            metricPath: metricPath
+                        }
+                    })
+                });
+
+                if (!response.ok) {
+                    throw new Error(`Failed to query metric: ${response.status}`);
+                }
+
+                const data = await response.json();
+                
+                if (data.isError) {
+                    if (addResponse) {
+                        addMessage(`Error: ${data.content[0].text}`, 'bot');
+                    }
+                    return;
+                }
+                
+                const metricData = JSON.parse(data.content[0].text);
+                
+                // Format the metric value
+                let formattedValue = metricData.value;
+                if (metricPath.includes('usage') || metricPath === 'cpu.temperature') {
+                    formattedValue = Math.round(metricData.value * 10) / 10;
+                }
+                
+                let unit = '';
+                if (metricPath.includes('cpu.usage')) unit = '%';
+                if (metricPath.includes('temperature')) unit = '°C';
+                if (metricPath.includes('memory') || metricPath.includes('disk')) unit = ' MB';
+                if (metricPath.includes('bytesIn') || metricPath.includes('bytesOut')) unit = ' bytes';
+                
+                const formattedMessage = formatMetricResponse(metricPath, formattedValue, unit);
+                
+                if (addResponse) {
+                    addMessage(formattedMessage, 'bot');
+                } else {
+                    // For summary views, add as part of a list
+                    const messageElement = document.createElement('div');
+                    messageElement.innerHTML = formattedMessage;
+                    const lastMessage = messagesContainer.lastElementChild;
+                    lastMessage.appendChild(messageElement);
+                }
+                
+            } catch (error) {
+                console.error('Error querying metric:', error);
+                if (addResponse) {
+                    addMessage(`Sorry, I couldn't retrieve that metric: ${error.message}`, 'bot');
+                }
+            }
+        }
+
+        // Format the metric response based on the metric type
+        function formatMetricResponse(metricPath, value, unit) {
+            const humanReadableNames = {
+                'cpu.usage': 'CPU Usage',
+                'cpu.temperature': 'CPU Temperature',
+                'cpu.cores': 'CPU Cores',
+                'memory.total': 'Total Memory',
+                'memory.used': 'Used Memory',
+                'memory.free': 'Free Memory',
+                'disk.total': 'Total Disk Space',
+                'disk.used': 'Used Disk Space',
+                'disk.free': 'Free Disk Space',
+                'network.bytesIn': 'Network Bytes In',
+                'network.bytesOut': 'Network Bytes Out',
+                'network.connections': 'Network Connections'
+            };
+            
+            const name = humanReadableNames[metricPath] || metricPath;
+            
+            if (metricPath.includes('usage')) {
+                // For usage metrics, add a visual gauge
+                const percentage = Math.min(Math.round(value), 100);
+                return `
+                    <strong>${name}:</strong> ${value}${unit}
+                    <div style="background-color: #eee; height: 10px; border-radius: 5px; margin: 5px 0;">
+                        <div style="background-color: ${percentage > 80 ? '#ff4d4d' : percentage > 60 ? '#ffa64d' : '#4CAF50'}; 
+                                    height: 100%; width: ${percentage}%; 
+                                    border-radius: 5px;"></div>
+                    </div>
+                `;
+            }
+            
+            // For other metrics, just show the value
+            return `<strong>${name}:</strong> ${value}${unit}`;
+        }
+
+        // Add a message to the chat
+        function addMessage(text, type) {
+            const messageElement = document.createElement('div');
+            messageElement.className = `message ${type}`;
+            messageElement.innerHTML = text;
+            messagesContainer.appendChild(messageElement);
+            messagesContainer.scrollTop = messagesContainer.scrollHeight;
+        }
+        
+        // Add a system message
+        function addSystemMessage(text) {
+            const messageElement = document.createElement('div');
+            messageElement.className = 'system-message';
+            messageElement.textContent = text;
+            messagesContainer.appendChild(messageElement);
+            messagesContainer.scrollTop = messagesContainer.scrollHeight;
+        }
+    </script>
+</body>
+</html>
