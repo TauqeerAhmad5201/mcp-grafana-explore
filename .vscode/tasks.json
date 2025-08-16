@@ -1,0 +1,30 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "type": "npm",
+      "script": "build",
+      "group": {
+        "kind": "build",
+        "isDefault": true
+      },
+      "problemMatcher": "$tsc",
+      "label": "npm: build",
+      "detail": "Builds the TypeScript project"
+    },
+    {
+      "type": "npm",
+      "script": "start",
+      "problemMatcher": [],
+      "label": "npm: start",
+      "detail": "Starts the MCP server"
+    },
+    {
+      "type": "npm",
+      "script": "start:http",
+      "problemMatcher": [],
+      "label": "npm: start:http",
+      "detail": "Starts the HTTP MCP server"
+    }
+  ]
+}
